@@ -2944,39 +2944,41 @@ class Database:
         flux_units: str = "W m-2 um-1",
     ) -> np.ndarray:
         """
-        Function for calculating synthetic magnitudes or fluxes
-        from the posterior samples.
+        Calculate synthetic photometry from the posterior samples.
 
         Parameters
         ----------
         tag : str
             Database tag with the posterior samples.
         filter_name : str
-            Filter name for which the synthetic photometry
-            will be computed.
+            Filter for which to calculate the synthetic photometry.
         random : int, None
-            Number of random samples. All samples are selected
-            by setting the argument to ``None``.
+            Number of posterior samples to draw without replacement.
+            Set to ``None`` to use all samples in database order.
         phot_type : str
-            Photometry type ('magnitude' or 'flux').
-        flux_units : tuple(str, str), None
-            Flux units that will be used when the ``phot_type``
-            argument is set to ``'flux``. Supported units can
-            be found in the docstring of
+            Output type: ``"magnitude"``, ``"flux"``, or
+            ``"flux_ratio"``. Magnitudes are apparent magnitudes. For
+            a binary, the magnitude is calculated from the sum of the
+            component fluxes. ``"flux_ratio"`` returns F_1 / F_0
+            using the fitted component indices.
+        flux_units : str
+            Output units for ``phot_type="flux"``. For supported units, see
             :func:`~species.util.data_util.convert_units`.
 
         Returns
         -------
         np.ndarray
-            Synthetic magnitudes or fluxes.
+            One magnitude, flux, or flux ratio per selected posterior sample.
+            A flux ratio is NaN if either component flux is non-finite or
+            if the flux of component 0 is zero.
         """
 
         from species.read.read_filter import ReadFilter
 
-        if phot_type not in ["magnitude", "flux"]:
+        if phot_type not in ("magnitude", "flux", "flux_ratio"):
             raise ValueError(
-                "The argument of 'phot_type' is not recognized "
-                "and should be set to 'magnitude' or 'flux'."
+                "The 'phot_type' argument must be 'magnitude', "
+                "'flux', or 'flux_ratio'."
             )
 
         with h5py.File(self.database, "r") as hdf5_file:
@@ -2984,13 +2986,9 @@ class Database:
             dset_attrs = dict(dset.attrs)
             samples = np.array(dset)
 
-        if random is not None:
-            rng = np.random.default_rng()
-            samples = rng.choice(samples, random, replace=False, axis=0, shuffle=False)
-
         if "n_param" in dset_attrs:
             n_param = dset_attrs["n_param"]
-        elif "nparam" in dset_attrs:
+        else:
             n_param = dset_attrs["nparam"]
 
         if "model_type" in dset_attrs:
@@ -3003,28 +3001,34 @@ class Database:
         else:
             model_name = dset_attrs["spectrum"]
 
-        if "binary" in dset_attrs:
-            binary = dset_attrs["binary"]
-        else:
-            binary = False
+        binary = dset_attrs.get("binary", False)
+        parallax = dset_attrs.get("parallax")
+        distance = dset_attrs.get("distance")
 
-        if "parallax" in dset_attrs:
-            parallax = dset_attrs["parallax"]
-        else:
-            parallax = None
-
-        if "distance" in dset_attrs:
-            distance = dset_attrs["distance"]
-        else:
-            distance = None
-
-        param = []
+        parameters = []
         for i in range(n_param):
-            param.append(dset_attrs[f"parameter{i}"])
+            parameters.append(dset_attrs[f"parameter{i}"])
 
-        if model_type in ["model", "atmosphere"]:
+        if phot_type == "flux_ratio":
+            if (
+                model_type not in ("model", "atmosphere")
+                or model_name == "powerlaw"
+                or not binary
+                or "spec_weight" in parameters
+            ):
+                raise ValueError(
+                    "'flux_ratio' requires a binary atmosphere-model "
+                    " fit without 'spec_weight'."
+                )
+
+        if random is not None:
+            rng = np.random.default_rng()
+            samples = rng.choice(samples, random, replace=False, axis=0, shuffle=False)
+
+        if model_type in ("model", "atmosphere"):
             if model_name == "powerlaw":
                 from species.phot.syn_phot import SyntheticPhotometry
+                from species.util.model_util import powerlaw_spectrum
 
                 synphot = SyntheticPhotometry(filter_name)
                 synphot.zero_point()  # Set the wavel_range attribute
@@ -3034,18 +3038,21 @@ class Database:
 
                 readmodel = ReadModel(model_name, filter_name=filter_name)
 
+                if binary:
+                    from species.util.model_util import binary_to_single
+
         elif model_type == "calibration":
             from species.read.read_calibration import ReadCalibration
 
             readcalib = ReadCalibration(model_name, filter_name=filter_name)
 
-        mcmc_phot = np.zeros((samples.shape[0]))
+        mcmc_phot = np.zeros(samples.shape[0])
 
-        for i in tqdm(range(samples.shape[0]), desc="Getting MCMC photometry"):
+        for i, sample in enumerate(tqdm(samples, desc="Getting MCMC photometry")):
             model_param = {}
 
-            for j in range(n_param):
-                model_param[param[j]] = samples[i, j]
+            for key, value in zip(parameters, sample):
+                model_param[key] = value
 
             if (
                 "parallax" not in model_param
@@ -3060,10 +3067,8 @@ class Database:
             if "ext_av" in model_param and "ext_model" in dset_attrs:
                 model_param["ext_model"] = dset_attrs["ext_model"]
 
-            if model_type in ["model", "atmosphere"]:
+            if model_type in ("model", "atmosphere"):
                 if model_name == "powerlaw":
-                    from species.util.model_util import powerlaw_spectrum
-
                     pl_box = powerlaw_spectrum(synphot.wavel_range, model_param)
 
                     if phot_type == "magnitude":
@@ -3072,68 +3077,66 @@ class Database:
                         )
                         mcmc_phot[i] = app_mag[0]
 
-                    elif phot_type == "flux":
+                    else:
                         mcmc_phot[i], _ = synphot.spectrum_to_flux(
                             pl_box.wavelength, pl_box.flux
                         )
 
-                else:
+                elif binary:
+                    param_0 = binary_to_single(model_param, 0)
+                    param_1 = binary_to_single(model_param, 1)
+
                     if phot_type == "magnitude":
-                        if binary:
-                            from species.util.model_util import binary_to_single
+                        mag_0, _ = readmodel.get_magnitude(param_0)
+                        mag_1, _ = readmodel.get_magnitude(param_1)
 
-                            param_0 = binary_to_single(model_param, 0)
-                            mcmc_phot_0, _ = readmodel.get_magnitude(param_0)
+                        if mag_0 is None or mag_1 is None:
+                            mcmc_phot[i] = np.nan
+                            continue
 
-                            param_1 = binary_to_single(model_param, 1)
-                            mcmc_phot_1, _ = readmodel.get_magnitude(param_1)
+                        # Convert both magnitudes to fluxes
 
-                            # Weighted flux of two spectra for atmospheric asymmetries
-                            # Or simply the same in case of an actual binary system
+                        flux_0 = 10.0 ** (-0.4 * mag_0)
+                        flux_1 = 10.0 ** (-0.4 * mag_1)
 
-                            if "spec_weight" in model_param:
-                                mcmc_phot[i] = (
-                                    model_param["spec_weight"] * mcmc_phot_0
-                                    + (1.0 - model_param["spec_weight"]) * mcmc_phot_1
-                                )
+                    else:
+                        flux_0, _ = readmodel.get_flux(param_0)
+                        flux_1, _ = readmodel.get_flux(param_1)
 
-                            else:
-                                mcmc_phot[i] = mcmc_phot_0 + mcmc_phot_1
-
+                    if phot_type == "flux_ratio":
+                        if np.isfinite(flux_0) and np.isfinite(flux_1) and flux_0 != 0.0:
+                            mcmc_phot[i] = flux_1 / flux_0
                         else:
-                            mcmc_phot[i], _ = readmodel.get_magnitude(model_param)
+                            mcmc_phot[i] = np.nan
 
-                    elif phot_type == "flux":
-                        if binary:
-                            from species.util.model_util import binary_to_single
+                        continue
 
-                            param_0 = binary_to_single(model_param, 0)
-                            mcmc_phot_0, _ = readmodel.get_flux(param_0)
+                    if "spec_weight" in model_param:
+                        # Weight the two spectra for an asymmetric atmosphere
 
-                            param_1 = binary_to_single(model_param, 1)
-                            mcmc_phot_1, _ = readmodel.get_flux(param_1)
+                        weight = model_param["spec_weight"]
+                        combined_flux = weight * flux_0 + (1.0 - weight) * flux_1
 
-                            # Weighted flux of two spectra for atmospheric asymmetries
-                            # Or simply the same in case of an actual binary system
+                    else:
+                        combined_flux = flux_0 + flux_1
 
-                            if "spec_weight" in model_param:
-                                mcmc_phot[i] = (
-                                    model_param["spec_weight"] * mcmc_phot_0
-                                    + (1.0 - model_param["spec_weight"]) * mcmc_phot_1
-                                )
+                    if phot_type == "magnitude":
+                        mcmc_phot[i] = -2.5 * np.log10(combined_flux)
+                    else:
+                        mcmc_phot[i] = combined_flux
 
-                            else:
-                                mcmc_phot[i] = mcmc_phot_0 + mcmc_phot_1
+                elif phot_type == "magnitude":
+                    mcmc_phot[i], _ = readmodel.get_magnitude(model_param)
 
-                        else:
-                            mcmc_phot[i], _ = readmodel.get_flux(model_param)
+                else:
+                    mcmc_phot[i], _ = readmodel.get_flux(model_param)
 
             elif model_type == "calibration":
                 if phot_type == "magnitude":
                     app_mag, _ = readcalib.get_magnitude(model_param=model_param)
                     mcmc_phot[i] = app_mag[0]
 
-                elif phot_type == "flux":
+                else:
                     mcmc_phot[i], _ = readcalib.get_flux(model_param=model_param)
 
         if phot_type == "flux":
@@ -3142,9 +3145,8 @@ class Database:
             read_filt = ReadFilter(filter_name)
             filt_wavel = read_filt.mean_wavelength()
 
-            wavel_ones = np.full(mcmc_phot.size, filt_wavel)
-            data_in = np.column_stack([wavel_ones, mcmc_phot])
-
+            wavelengths = np.full(mcmc_phot.size, filt_wavel)
+            data_in = np.column_stack([wavelengths, mcmc_phot])
             data_out = convert_units(data_in, ("um", flux_units), convert_from=False)
 
             mcmc_phot = data_out[:, 1]

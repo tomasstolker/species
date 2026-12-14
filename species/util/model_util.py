@@ -567,7 +567,11 @@ def rot_int_cmj(
             vl = r * vsini * np.sin(th)
 
             if dif != 0:
-                vl *= (1.0 - dif / 2.0 - dif / 2.0 * np.cos(2.0 * np.arccos(r * np.cos(th))))
+                vl *= (
+                    1.0
+                    - dif / 2.0
+                    - dif / 2.0 * np.cos(2.0 * np.arccos(r * np.cos(th)))
+                )
 
             ns += area * np.interp(
                 wavel + wavel * vl / (1e-3 * constants.LIGHT), wavel, flux

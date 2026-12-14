@@ -238,9 +238,7 @@ def plot_cooling(
             else:
                 s_init = None
 
-            cool_box = read_iso.get_cooling_track(
-                mass=mass, ages=None, s_init=s_init
-            )
+            cool_box = read_iso.get_cooling_track(mass=mass, ages=None, s_init=s_init)
 
             if cooling_param in ["luminosity", "log_lum"]:
                 cool_tracks[planet_idx].append([cool_box.age, cool_box.log_lum])

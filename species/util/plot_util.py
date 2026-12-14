@@ -1801,9 +1801,7 @@ def create_model_label(
             if object_type == "planet":
                 value = f"{model_param[param_item]:{param_fmt['mass']}}"
             elif object_type == "star":
-                mass_solar = (
-                    model_param[param_item] * constants.M_JUP / constants.M_SUN
-                )
+                mass_solar = model_param[param_item] * constants.M_JUP / constants.M_SUN
                 value = f"{mass_solar:{param_fmt['mass']}}"
 
         elif param_item == "luminosity":

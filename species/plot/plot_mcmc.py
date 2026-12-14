@@ -59,6 +59,7 @@ def plot_posterior(
     show_priors: bool = False,
     show_grid: bool = True,
     kwargs_corner: Optional[dict] = None,
+    inc_mass_ratio: bool = False,
 ) -> mpl.figure.Figure:
     """
     Function to plot the posterior distribution of the
@@ -139,6 +140,10 @@ def plot_posterior(
         Dictionary with keyword arguments that can be used to adjust the
         parameters of the `corner() function
         <https://corner.readthedocs.io/en/latest/api/>`_ of ``corner.py``.
+    inc_mass_ratio : bool
+        Include the secondary-to-primary mass ratio, ``mass_1/mass_0``,
+        Uses sampled masses when available, otherwise calculates both
+        masses from the component gravities and radii.
 
     Returns
     -------
@@ -578,12 +583,46 @@ def plot_posterior(
             # box.parameters.append('m_mdot')
             # ndim += 1
 
+    if inc_mass_ratio and "mass_ratio" not in box.parameters:
+        if "mass_0" in box.parameters and "mass_1" in box.parameters:
+            mass_0 = samples[:, box.parameters.index("mass_0")]
+            mass_1 = samples[:, box.parameters.index("mass_1")]
+
+        elif all(
+            param in box.parameters
+            for param in ("logg_0", "radius_0", "logg_1", "radius_1")
+        ):
+            mass_0 = logg_to_mass(
+                samples[:, box.parameters.index("logg_0")],
+                samples[:, box.parameters.index("radius_0")],
+            )
+            mass_1 = logg_to_mass(
+                samples[:, box.parameters.index("logg_1")],
+                samples[:, box.parameters.index("radius_1")],
+            )
+
+        else:
+            raise ValueError(
+                "'inc_mass_ratio=True' requires both component "
+                "masses or both component gravities and radii."
+            )
+
+        samples = np.column_stack((samples, mass_1 / mass_0))
+        box.parameters.append("mass_ratio")
+        ndim += 1
+
     # Include the derived mass
 
     if inc_mass:
-        check_param = False
+        check_param = any(
+            param in box.parameters for param in ("mass", "mass_0", "mass_1")
+        )
 
-        if "logg" in box.parameters and "radius" in box.parameters:
+        if (
+            "mass" not in box.parameters
+            and "logg" in box.parameters
+            and "radius" in box.parameters
+        ):
             logg_index = np.argwhere(np.array(box.parameters) == "logg")[0]
             radius_index = np.argwhere(np.array(box.parameters) == "radius")[0]
 
@@ -598,7 +637,11 @@ def plot_posterior(
 
             check_param = True
 
-        if "logg_0" in box.parameters and "radius_0" in box.parameters:
+        if (
+            "mass_0" not in box.parameters
+            and "logg_0" in box.parameters
+            and "radius_0" in box.parameters
+        ):
             logg_index = np.argwhere(np.array(box.parameters) == "logg_0")[0]
             radius_index = np.argwhere(np.array(box.parameters) == "radius_0")[0]
 
@@ -613,7 +656,11 @@ def plot_posterior(
 
             check_param = True
 
-        if "logg_1" in box.parameters and "radius_1" in box.parameters:
+        if (
+            "mass_1" not in box.parameters
+            and "logg_1" in box.parameters
+            and "radius_1" in box.parameters
+        ):
             logg_index = np.argwhere(np.array(box.parameters) == "logg_1")[0]
             radius_index = np.argwhere(np.array(box.parameters) == "radius_1")[0]
 
@@ -630,7 +677,7 @@ def plot_posterior(
 
         if not check_param:
             warnings.warn(
-                "Samples with the log(g) and radius are required for 'inc_mass=True'."
+                "Samples with the log(g) and radius are required for 'inc_mass=True'"
             )
 
     if inc_log_mass:
