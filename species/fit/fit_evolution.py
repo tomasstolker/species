@@ -531,11 +531,13 @@ class FitEvolution:
             # truncation. Calculate the probability remaining within
             # the bounds of each half.
 
-            left = norm.cdf(center, loc=center, scale=sigma_minus) - \
-                   norm.cdf(lower, loc=center, scale=sigma_minus)
+            left = norm.cdf(center, loc=center, scale=sigma_minus) - norm.cdf(
+                lower, loc=center, scale=sigma_minus
+            )
 
-            right = norm.cdf(upper, loc=center, scale=sigma_plus) - \
-                    norm.cdf(center, loc=center, scale=sigma_plus)
+            right = norm.cdf(upper, loc=center, scale=sigma_plus) - norm.cdf(
+                center, loc=center, scale=sigma_plus
+            )
 
             # Normalize to obtain the probability of sampling the left half.
 
@@ -699,7 +701,9 @@ class FitEvolution:
                 if self.radius_prior[planet_idx] is not None:
                     radius_obs, radius_sigma = self.radius_prior[planet_idx]
 
-                    chi_square += (radius_obs - iso_box.radius[0])**2 / radius_sigma**2
+                    chi_square += (
+                        radius_obs - iso_box.radius[0]
+                    ) ** 2 / radius_sigma**2
                     chi_square += np.log(2.0 * np.pi * radius_sigma**2)
 
             if not np.isfinite(chi_square):
@@ -871,7 +875,15 @@ class FitEvolution:
         #
         # samples = samples[~indices, :]
 
-        # Set age_prior to NaN if no prior was provided
+        # Set priors to NaN if no prior was provided
+
+        for i, item in enumerate(self.mass_prior):
+            if item is None:
+                self.mass_prior[i] = np.nan
+
+        for i, item in enumerate(self.radius_prior):
+            if item is None:
+                self.radius_prior[i] = np.nan
 
         if self.age_prior is None:
             self.age_prior = [np.nan]

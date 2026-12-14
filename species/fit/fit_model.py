@@ -101,7 +101,7 @@ class FitModel:
         inc_spec: Union[bool, List[str]] = True,
         fit_corr: Optional[List[str]] = None,
         apply_weights: Union[bool, Dict[str, Union[Real, np.ndarray]]] = False,
-        normal_prior: Optional[Dict[str, Tuple[Real, Real]]] = None,
+        normal_prior: Optional[Dict[str, Optional[Tuple[Real, Real]]]] = None,
         ext_model: Optional[str] = None,
         binary_prior: bool = False,
         evolution_model: Optional[str] = None,
@@ -569,6 +569,21 @@ class FitModel:
                 "add_model of Database."
             )
 
+        # Synchronize MPI processes before accessing the database
+
+        try:
+            from mpi4py import MPI
+
+            mpi_comm = MPI.COMM_WORLD
+
+        except ImportError:
+            mpi_comm = None
+
+        # Wait until all processes have completed preceding reads
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
+
         # Set attributes
 
         self.object = ReadObject(object_name)
@@ -600,7 +615,11 @@ class FitModel:
         if normal_prior is None:
             self.normal_prior = {}
         else:
-            self.normal_prior = normal_prior
+            self.normal_prior = normal_prior.copy()
+            for param_key, param_value in normal_prior.items():
+                # Remove parameters that are set to None
+                if param_value is None:
+                    del self.normal_prior[param_key]
 
         # Detect binary system from separate mass priors
 
@@ -1791,6 +1810,12 @@ class FitModel:
                 all_param.get("mass_0"),
                 all_param.get("mass_1"),
             ]
+
+            # Primary mass should be higher than secondary mass
+
+            if masses[0] < masses[1]:
+                return all_param, -np.inf
+
         else:
             masses = [all_param.get("mass")]
 
@@ -1802,7 +1827,7 @@ class FitModel:
         points = np.column_stack(
             (
                 np.full(len(masses), age),
-                np.asarray(masses),
+                np.array(masses),
             )
         )
 
@@ -2068,10 +2093,16 @@ class FitModel:
                         "so the mass prior cannot be applied."
                     )
 
-        # Add normal priors for non-mandatory parameters
+        # Add normal priors for derived parameters
         # to the log-likelihood function
 
         for prior_key, prior_value in self.normal_prior.items():
+
+            # Skip priors already applied by the prior transform
+
+            if prior_key in self.cube_index:
+                continue
+
             if prior_key == "mass" and self.read_iso is None:
                 if "logg" in all_param and "radius" in all_param:
                     mass = logg_to_mass(all_param["logg"], all_param["radius"])
@@ -2217,10 +2248,10 @@ class FitModel:
                         phot_flux_1 / phot_flux_0 - ratio_prior[0]
                     ) ** 2 / ratio_prior[1] ** 2
 
-            else:
-                ln_like += (
-                    params[self.cube_index[prior_key]] - prior_value[0]
-                ) ** 2 / prior_value[1] ** 2
+            # else:
+            #     ln_like += (
+            #         params[self.cube_index[prior_key]] - prior_value[0]
+            #     ) ** 2 / prior_value[1] ** 2
 
         # Compare photometry with model
 
@@ -3017,11 +3048,18 @@ class FitModel:
         try:
             from mpi4py import MPI
 
-            mpi_rank = MPI.COMM_WORLD.Get_rank()
-            MPI.COMM_WORLD.Barrier()
+            mpi_comm = MPI.COMM_WORLD
+            mpi_rank = mpi_comm.Get_rank()
 
         except ImportError:
+            mpi_comm = None
             mpi_rank = 0
+
+        # Wait until all processes have before creating the
+        # output folder with the first process
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
 
         # Create the output folder if required
 
@@ -3213,7 +3251,7 @@ class FitModel:
 
             # Append derived parameters to the posterior samples
 
-            derived_samples = np.asarray(derived_samples)
+            derived_samples = np.array(derived_samples)
 
             samples = np.column_stack((samples, derived_samples))
             self.modelpar.extend(derived_params)
@@ -3245,17 +3283,25 @@ class FitModel:
         try:
             from mpi4py import MPI
 
+            mpi_comm = MPI.COMM_WORLD
             mpi_rank = MPI.COMM_WORLD.Get_rank()
-            MPI.COMM_WORLD.Barrier()
 
         except ImportError:
+            mpi_comm = None
             mpi_rank = 0
+
+        # Wait until all processes have completed before
+        # storing the results with the first process
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
 
         # Add samples to the database
 
         if mpi_rank == 0:
             # Writing the samples to the database is only
             # possible when using a single process
+
             from species.data.database import Database
 
             species_db = Database()
@@ -3272,6 +3318,12 @@ class FitModel:
                 spec_labels=spec_labels,
                 attr_dict=self._create_attr_dict(),
             )
+
+        # Wait until the database write has completed before
+        # allowing the other MPI processes to continue
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
 
     @beartype
     def run_ultranest(
@@ -3362,11 +3414,17 @@ class FitModel:
         try:
             from mpi4py import MPI
 
-            mpi_rank = MPI.COMM_WORLD.Get_rank()
-            MPI.COMM_WORLD.Barrier()
+            mpi_comm = MPI.COMM_WORLD
+            mpi_rank = mpi_comm.Get_rank()
 
         except ImportError:
             mpi_rank = 0
+
+        # Wait until all processes have before creating the
+        # output folder with the first process
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
 
         # Create the output folder if required
 
@@ -3598,11 +3656,18 @@ class FitModel:
         try:
             from mpi4py import MPI
 
+            mpi_comm = MPI.COMM_WORLD
             mpi_rank = MPI.COMM_WORLD.Get_rank()
-            MPI.COMM_WORLD.Barrier()
 
         except ImportError:
+            mpi_comm = None
             mpi_rank = 0
+
+        # Wait until all processes have completed before
+        # storing the results with the first process
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
 
         # Add samples to the database
 
@@ -3625,6 +3690,12 @@ class FitModel:
                 spec_labels=spec_labels,
                 attr_dict=self._create_attr_dict(),
             )
+
+        # Wait until the database write has completed before
+        # allowing the other MPI processes to continue
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
 
     @beartype
     def run_dynesty(
@@ -3704,11 +3775,18 @@ class FitModel:
         try:
             from mpi4py import MPI
 
-            mpi_rank = MPI.COMM_WORLD.Get_rank()
-            MPI.COMM_WORLD.Barrier()
+            mpi_comm = MPI.COMM_WORLD
+            mpi_rank = mpi_comm.Get_rank()
 
         except ImportError:
+            mpi_comm = None
             mpi_rank = 0
+
+        # Wait until all processes have completed before
+        # storing the results with the first process
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
 
         # Create the output folder if required
 
@@ -4049,11 +4127,18 @@ class FitModel:
         try:
             from mpi4py import MPI
 
+            mpi_comm = MPI.COMM_WORLD
             mpi_rank = MPI.COMM_WORLD.Get_rank()
-            MPI.COMM_WORLD.Barrier()
 
         except ImportError:
+            mpi_comm = None
             mpi_rank = 0
+
+        # Wait until all processes have completed before
+        # storing the results with the first process
+
+        if mpi_comm is not None:
+            mpi_comm.Barrier()
 
         # Add samples to the database
 
