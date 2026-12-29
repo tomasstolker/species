@@ -2749,6 +2749,9 @@ class AtmosphericRetrieval:
                     self.spectrum[spec_item][0][:, 2] + 10.0 ** err_offset[spec_item]
                 ) ** 2
 
+            # The flux scaling is also applied to the uncertainties
+            data_var = scaling[spec_item] ** 2 * data_var
+
             # Apply ISM extinction to the model spectrum
 
             if "ism_ext" in self.parameters:
@@ -2788,14 +2791,22 @@ class AtmosphericRetrieval:
                 # Shortcut for the weight
                 weight = self.weights[spec_item]
 
+                # The likelihood is the probability density of the measured
+                # fluxes, while the residuals are calculated from the scaled
+                # fluxes, so there is a factor equal to the scaling per flux
+                ln_like += weight * data_flux.size * np.log(scaling[spec_item])
+
                 if self.spectrum[spec_item][2] is not None:
                     # Use the inverted covariance matrix
 
                     if err_offset[spec_item] is None:
-                        data_cov_inv = self.spectrum[spec_item][2]
+                        data_cov_inv = (
+                            self.spectrum[spec_item][2] / scaling[spec_item] ** 2
+                        )
 
                     else:
-                        # Ratio of the inflated and original uncertainties
+                        # Ratio of the inflated and scaled
+                        # uncertainties and the original uncertainties
                         sigma_ratio = (
                             np.sqrt(data_var) / self.spectrum[spec_item][0][:, 2]
                         )

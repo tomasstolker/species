@@ -2802,6 +2802,13 @@ class FitModel:
             data_flux = spec_scaling * self.spectrum[spec_item][0][:, 1]
             data_var = spec_scaling**2 * self.spectrum[spec_item][0][:, 2] ** 2
 
+            # The likelihood is the probability density of the measured
+            # fluxes, while the residuals are calculated from the scaled
+            # fluxes. The transformation gives a factor equal to the
+            # scaling for each flux, so +ln(scaling) in the log-likelihood
+
+            ln_like -= 2.0 * np.sum(self.weights[spec_item]) * np.log(spec_scaling)
+
             # Optional variance inflation (see Piette & Madhusudhan 2020)
 
             if f"error_{spec_item}" in all_param:
