@@ -1190,12 +1190,25 @@ class FitModel:
                 for spec_key, spec_value in self.spectrum.items():
                     print(f"\rInterpolating {spec_key}...", end="", flush=True)
 
-                    # The ReadModel class will make sure that wavelength range of
-                    # the selected subgrid fully includes the requested wavel_range
+                    # Broaden the wavelength range such that it includes the
+                    # outer wavelength bins of the data, the wings (> 4 sigma)
+                    # of the line spread function, and a radial velocity shift
+
+                    data_wavel = spec_value[0][:, 0]
+
+                    margin = np.full(2, 0.005)
+
+                    if not np.isnan(spec_value[3]):
+                        margin += 2.0 / spec_value[3]
+
+                    margin *= data_wavel[[0, -1]]
+
+                    if data_wavel.size > 1:
+                        margin += np.abs(np.diff(data_wavel)[[0, -1]])
 
                     wavel_range = (
-                        spec_value[0][0, 0],
-                        spec_value[0][-1, 0],
+                        data_wavel[0] - margin[0],
+                        data_wavel[-1] + margin[1],
                     )
 
                     readmodel = ReadModel(self.model, wavel_range=wavel_range)
