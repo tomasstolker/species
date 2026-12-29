@@ -602,7 +602,7 @@ def get_residuals(
                         wavel = objectbox.spectrum[spec_key][0][:, 0]  # (um)
                         wavel_j, wavel_i = np.meshgrid(wavel, wavel)
 
-                        error = objectbox.spectrum[spec_key][0][:, 1]  # (W m-2 um-1)
+                        error = objectbox.spectrum[spec_key][0][:, 2]  # (W m-2 um-1)
                         error_j, error_i = np.meshgrid(error, error)
 
                         corr_len = 10.0 ** parameters[f"corr_len_{spec_key}"]  # (um)
@@ -654,8 +654,8 @@ def get_residuals(
         for spec_key in objectbox.spectrum:
             if isinstance(inc_spec, bool) or spec_key in inc_spec:
                 print(
-                    f"   - {spec_key}: min = {np.nanmin(res_spec[spec_key]):.2f}, "
-                    f"max = {np.nanmax(res_spec[spec_key]):.2f}"
+                    f"   - {spec_key}: min = {np.nanmin(res_spec[spec_key][:, 1]):.2f}, "
+                    f"max = {np.nanmax(res_spec[spec_key][:, 1]):.2f}"
                 )
 
     if tag is not None:
