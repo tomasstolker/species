@@ -3418,6 +3418,7 @@ class FitModel:
             mpi_rank = mpi_comm.Get_rank()
 
         except ImportError:
+            mpi_comm = None
             mpi_rank = 0
 
         # Wait until all processes have before creating the
