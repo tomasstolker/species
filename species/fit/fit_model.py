@@ -2899,6 +2899,16 @@ class FitModel:
                         self.weights[spec_item] * np.log(2.0 * np.pi * data_var)
                     )
 
+                    # The log-determinant of the covariance matrix is the sum
+                    # of ln(data_var), which has been included above, and the
+                    # log-determinant of the correlation matrix. The latter
+                    # depends on the fitted corr_len and corr_amp parameters
+
+                    ln_like += (
+                        np.mean(self.weights[spec_item])
+                        * np.linalg.slogdet(cov_matrix / (error_i * error_j))[1]
+                    )
+
                 else:
                     # Calculate the log-likelihood without a covariance matrix
 

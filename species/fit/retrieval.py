@@ -2852,6 +2852,14 @@ class AtmosphericRetrieval:
                             np.log(2.0 * np.pi * data_var)
                         )
 
+                        # Log-determinant of the correlation matrix, which
+                        # depends on the corr_len and corr_amp parameters
+                        ln_like += (
+                            -0.5
+                            * weight
+                            * np.linalg.slogdet(cov_matrix / (error_i * error_j))[1]
+                        )
+
                     else:
                         # Calculate the log-likelihood without the covariance matrix
                         ln_like += (
