@@ -3418,6 +3418,7 @@ class FitModel:
             mpi_rank = mpi_comm.Get_rank()
 
         except ImportError:
+            mpi_comm = None
             mpi_rank = 0
 
         # Wait until all processes have before creating the
@@ -3561,8 +3562,21 @@ class FitModel:
 
         # Samples and ln(L)
 
-        samples = result["samples"]
-        ln_prob = result["weighted_samples"]["logl"]
+        # Resample the weighted samples together with their
+        # log-likelihood such that the two remain aligned
+
+        samples = ultranest.utils.resample_equal(
+            np.column_stack(
+                (
+                    result["weighted_samples"]["points"],
+                    result["weighted_samples"]["logl"],
+                )
+            ),
+            result["weighted_samples"]["weights"],
+        )
+
+        ln_prob = samples[:, -1]
+        samples = samples[:, :-1]
 
         # Adding the fixed parameters to the samples
 
@@ -3979,9 +3993,18 @@ class FitModel:
 
         # Samples and ln(L)
 
+        # Resample the weighted samples together with their
+        # log-likelihood such that the two remain aligned
+
         results = dsampler.results
-        samples = results.samples_equal()
-        ln_prob = results.logl
+
+        samples = dynesty.utils.resample_equal(
+            np.column_stack((results.samples, results.logl)),
+            results.importance_weights(),
+        )
+
+        ln_prob = samples[:, -1]
+        samples = samples[:, :-1]
 
         print(f"\nSamples shape: {samples.shape}")
         print(f"Number of iterations: {results.niter}")

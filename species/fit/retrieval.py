@@ -4178,8 +4178,11 @@ class AtmosphericRetrieval:
 
         results = dsampler.results
 
-        new_samples = results.samples_equal()
+        new_samples = dynesty.utils.resample_equal(
+            np.column_stack((results.samples, results.logl)),
+            results.importance_weights(),
+        )
 
         new_samples_filename = self.out_basename + "post_equal_weights.dat"
 
-        np.savetxt(new_samples_filename, np.c_[new_samples, results.logl])
+        np.savetxt(new_samples_filename, new_samples)

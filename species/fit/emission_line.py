@@ -994,8 +994,21 @@ class EmissionLine:
             print(f"   - {modelpar[i]} = {item:.2e}")
 
         # Posterior samples
+        # Resample the weighted samples together with their
+        # log-likelihood such that the two remain aligned
 
-        samples = result["samples"]
+        samples = ultranest.utils.resample_equal(
+            np.column_stack(
+                (
+                    result["weighted_samples"]["points"],
+                    result["weighted_samples"]["logl"],
+                )
+            ),
+            result["weighted_samples"]["weights"],
+        )
+
+        ln_prob = samples[:, -1]
+        samples = samples[:, :-1]
 
         # Best-fit model parameters
 
@@ -1145,10 +1158,6 @@ class EmissionLine:
 
             modelpar.append("line_vrad")
             samples = np.append(samples, v_rad, axis=1)
-
-        # Log-likelihood
-
-        ln_prob = result["weighted_samples"]["logl"]
 
         # Log-evidence
 

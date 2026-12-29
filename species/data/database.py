@@ -3325,6 +3325,7 @@ class Database:
             if random is not None:
                 indices = np.random.randint(samples.shape[0], size=random)
                 samples = samples[indices, :]
+                ln_prob = ln_prob[indices]
 
             print(f"Database tag: {tag}")
             print(f"Random samples: {random}")
