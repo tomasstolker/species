@@ -110,7 +110,11 @@ def add_accretion_relation(input_path: str, database: h5py._hl.files.File) -> No
     # Wiese & Fuhr (2009):
     # http://adsabs.harvard.edu/abs/2009JPCRD..38..565W
     # https://www.nist.gov/system/files/documents/srd/jpcrd382009565p.pdf
-    wavelengths = 1e6 / (constants.RYDBERG * (1.0 / n_final**2 - 1.0 / n_init**2))
+    # The Rydberg constant is corrected for the reduced mass of hydrogen
+    # (i.e. a factor 1 / (1 + m_e/m_p)). Without the correction, the
+    # wavelengths are too short by 5.4e-4, so by a velocity of 163 km/s.
+    rydberg_hydrogen = constants.RYDBERG / (1.0 + 1.0 / 1836.15267)  # (m-1)
+    wavelengths = 1e6 / (rydberg_hydrogen * (1.0 / n_final**2 - 1.0 / n_init**2))
 
     # data = np.column_stack(
     #     [

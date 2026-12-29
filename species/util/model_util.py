@@ -492,7 +492,7 @@ def apply_obs(
             model_flux[0] = model_flux[1]
 
         if np.isnan(model_flux[-1]):
-            model_flux[0] = model_flux[-2]
+            model_flux[-1] = model_flux[-2]
 
     # Shift the spectrum by a constant
 
