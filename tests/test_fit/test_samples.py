@@ -56,3 +56,35 @@ def test_dynesty_ln_prob(database):
     for i in range(0, box.samples.shape[0], 50):
         param = dict(zip(box.parameters, box.samples[i]))
         assert get_lnlike(fit, **param) == pytest.approx(box.ln_prob[i], abs=1e-6)
+
+
+def test_get_samples_random(database):
+    """Randomly subsampled posterior draws should keep aligned ln_prob."""
+
+    samples = np.column_stack(
+        [
+            np.linspace(1200.0, 1800.0, 50),
+            np.full(50, 4.0),
+            np.full(50, 1.2),
+            np.full(50, 50.0),
+        ]
+    )
+    ln_prob = -samples[:, 0]
+
+    database.add_samples(
+        sampler="dynesty",
+        samples=samples,
+        ln_prob=ln_prob,
+        tag="test_rand",
+        modelpar=["teff", "logg", "radius", "parallax"],
+        bounds={"teff": (1000.0, 2000.0)},
+        normal_prior={},
+        fixed_param={},
+        attr_dict={"model_type": "atmosphere", "model_name": "synthetic"},
+    )
+
+    box = database.get_samples("test_rand", random=10)
+
+    assert box.samples.shape[0] == 10
+    assert box.ln_prob.shape[0] == 10
+    assert box.ln_prob == pytest.approx(-box.samples[:, 0])
